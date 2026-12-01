@@ -2,47 +2,18 @@ import { notFound } from "next/navigation";
 import Sidebar from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
 import KpiCard from "@/components/kpi-card";
-import StatusBadge from "@/components/status-badge";
-import WalletLogo from "@/components/wallet-logo";
 import WalletHealthList, {
   HealthListWallet,
 } from "@/components/wallet-health-list";
 import IntegrationEventList, {
   ListedEvent,
 } from "@/components/integration-event-list";
-import {
-  IconBanknotes,
-  IconInboxArrowDown,
-  IconUsers,
-  IconWallet,
-} from "@/components/icons";
-import {
-  DbPayment,
-  Plan,
-  Profile,
-  WALLET_PROVIDER_LABELS,
-} from "@/lib/database.types";
+import { IconUsers, IconWallet } from "@/components/icons";
+import { Plan, Profile, WALLET_PROVIDER_LABELS } from "@/lib/database.types";
 import { formatLimit } from "@/lib/plans";
 import { requireSuperadminPage } from "@/lib/superadmin";
 
-const ACTIVITY_DAYS = 30;
-const RECENT_PAYMENTS = 20;
 const RECENT_EVENTS = 20;
-
-function activitySince() {
-  const since = new Date();
-  since.setDate(since.getDate() - ACTIVITY_DAYS);
-  return since.toISOString();
-}
-
-function formatMoney(amount: number, currency = "ARS") {
-  return new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
 
 function formatDate(date: string, withTime = false) {
   return new Date(date).toLocaleString("es-AR", {
@@ -73,8 +44,6 @@ export default async function ComercioDetailPage({
     { data: org },
     { data: members },
     { data: wallets },
-    { data: payments },
-    { data: stats },
     { data: events },
   ] = await Promise.all([
     supabase
@@ -95,17 +64,6 @@ export default async function ComercioDetailPage({
       .eq("organization_id", id)
       .order("created_at"),
     supabase
-      .from("payments")
-      .select(
-        "id, wallet_id, amount, currency, status, payer_name, description, payment_method, provider_created_at"
-      )
-      .eq("organization_id", id)
-      .order("provider_created_at", { ascending: false })
-      .limit(RECENT_PAYMENTS),
-    supabase
-      .rpc("payment_stats", { org: id, since: activitySince() })
-      .maybeSingle(),
-    supabase
       .from("integration_events")
       .select("*, wallets(alias)")
       .eq("organization_id", id)
@@ -120,12 +78,6 @@ export default async function ComercioDetailPage({
   const owner = team.find((m) => m.role === "owner");
   const employees = team.filter((m) => m.role === "employee");
   const walletList = (wallets ?? []) as HealthListWallet[];
-  const walletAlias = new Map(walletList.map((w) => [w.id, w]));
-  const paymentStats = stats as {
-    payments: number;
-    approved: number;
-    approved_amount: number;
-  } | null;
   const ownerActive = owner?.status === "active";
 
   return (
@@ -190,19 +142,7 @@ export default async function ComercioDetailPage({
             </div>
           </section>
 
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-            <KpiCard
-              label="Pagos recibidos"
-              value={paymentStats?.payments ?? 0}
-              hint={`últimos ${ACTIVITY_DAYS} días`}
-              icon={<IconInboxArrowDown className="w-5 h-5" />}
-            />
-            <KpiCard
-              label="Monto acreditado"
-              value={formatMoney(Number(paymentStats?.approved_amount ?? 0))}
-              hint={`${paymentStats?.approved ?? 0} pagos acreditados`}
-              icon={<IconBanknotes className="w-5 h-5" />}
-            />
+          <div className="grid grid-cols-2 gap-3">
             <KpiCard
               label="Cajeros"
               value={`${employees.length} / ${formatLimit(plan?.max_employees)}`}
@@ -257,78 +197,6 @@ export default async function ComercioDetailPage({
               </div>
             </section>
           </div>
-
-          <section className="space-y-3">
-            <SectionTitle>Últimos pagos</SectionTitle>
-            {(payments ?? []).length === 0 ? (
-              <p className="bg-card border border-card-border rounded-xl p-6 text-sm text-muted text-center">
-                Todavía no hay pagos registrados.
-              </p>
-            ) : (
-              <div className="bg-card border border-card-border rounded-xl overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-muted uppercase tracking-wide border-b border-card-border">
-                      <th className="px-4 py-2.5 font-medium">Fecha</th>
-                      <th className="px-4 py-2.5 font-medium">Pagador</th>
-                      <th className="px-4 py-2.5 font-medium">Billetera</th>
-                      <th className="px-4 py-2.5 font-medium text-right">Monto</th>
-                      <th className="px-4 py-2.5 font-medium">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-card-border">
-                    {(payments as Pick<
-                      DbPayment,
-                      | "id"
-                      | "wallet_id"
-                      | "amount"
-                      | "currency"
-                      | "status"
-                      | "payer_name"
-                      | "description"
-                      | "payment_method"
-                      | "provider_created_at"
-                    >[]).map((payment) => {
-                      const wallet = walletAlias.get(payment.wallet_id);
-                      return (
-                        <tr key={payment.id}>
-                          <td className="px-4 py-2.5 whitespace-nowrap text-muted">
-                            {formatDate(payment.provider_created_at, true)}
-                          </td>
-                          <td className="px-4 py-2.5 min-w-40">
-                            <p className="text-foreground truncate">
-                              {payment.payer_name ?? "—"}
-                            </p>
-                            {payment.description && (
-                              <p className="text-xs text-muted truncate">
-                                {payment.description}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 whitespace-nowrap">
-                            {wallet ? (
-                              <span className="inline-flex items-center gap-2 text-muted">
-                                <WalletLogo provider={wallet.provider} className="w-5 h-5" />
-                                {wallet.alias}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-semibold text-foreground whitespace-nowrap">
-                            {formatMoney(Number(payment.amount), payment.currency)}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge status={payment.status} />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
 
           <section className="space-y-3">
             <SectionTitle>Eventos de integración</SectionTitle>

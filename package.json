@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:db": "node --env-file-if-exists=.env.local --test supabase/tests/database.test.mjs",
+    "db:push": "node --env-file-if-exists=.env.local scripts/db.mjs push",
+    "db:status": "node --env-file-if-exists=.env.local scripts/db.mjs status",
+    "db:baseline": "node --env-file-if-exists=.env.local scripts/db.mjs baseline"
   },
   "dependencies": {
     "@next/swc-wasm-nodejs": "^16.4.0",
@@ -23,6 +27,8 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9",
     "eslint-config-next": "^16.4.0",
+    "pg": "^8.23.1",
+    "supabase": "^3.5.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
