@@ -5,15 +5,20 @@ import BrandLogo from "@/components/brand-logo";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { login, type AuthActionState } from "@/app/auth/actions";
+import { suspendedMessage } from "@/lib/suspension";
 
 const initialState: AuthActionState = {};
 
-/** El proxy manda acá con ?suspendido=1 cuando el dueño suspendió al cajero. */
+/**
+ * El proxy manda acá con ?suspendido=cajero|cuenta cuando suspenden a alguien
+ * que tenía la sesión abierta.
+ */
 function SuspendedNotice() {
-  if (useSearchParams().get("suspendido") !== "1") return null;
+  const reason = useSearchParams().get("suspendido");
+  if (!reason) return null;
   return (
     <p className="text-sm text-danger-fg bg-danger-bg rounded-lg px-3 py-2 mb-4">
-      Tu acceso fue suspendido por el dueño del comercio.
+      {suspendedMessage(reason === "cajero" ? "employee" : "owner")}
     </p>
   );
 }
