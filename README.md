@@ -25,7 +25,7 @@ Dashboard para comercios que reciben pagos por billeteras virtuales (Mercado Pag
 - **wallet_credentials**: `access_token` y `refresh_token` de cada billetera. Tiene RLS sin policies: solo el server la lee/escribe con la service key, nunca llega al navegador. `collector_id` es el `user_id` de Mercado Pago del dueño de la cuenta — se usa para matchear cada webhook con su organización.
 - **payments**: pagos recibidos, alimentados exclusivamente por el webhook. Guarda el payload crudo (`raw`) además de los campos normalizados.
 
-Todo el esquema (tablas, índices, RLS, función `current_organization_id()`, publicación de Realtime) está en [`supabase/schema.sql`](supabase/schema.sql) — es idempotente, se puede volver a correr entero en el SQL Editor de Supabase sin romper nada.
+El esquema (tablas, índices, RLS, funciones, publicación de Realtime) se arma con las migraciones de [`supabase/migrations/`](supabase/migrations/). Todo cambio de base va en una migración nueva (`npx supabase migration new <nombre>`); nunca se editan migraciones ya aplicadas.
 
 ## Setup local
 
@@ -45,10 +45,19 @@ Completá con los datos de tu proyecto Supabase (Project Settings → API):
 | `MP_WEBHOOK_SECRET` | Panel de Mercado Pago → Tu aplicación → Webhooks → Configurar notificaciones → Clave secreta |
 | `MP_CLIENT_ID` / `MP_CLIENT_SECRET` | Panel de Mercado Pago → Tu aplicación → Detalles de aplicación (credenciales OAuth) |
 | `NEXT_PUBLIC_SITE_URL` | URL pública de esta app (sin barra final), p. ej. `http://localhost:3000` |
+| `SUPABASE_DB_URL` | Dashboard → Connect → Session pooler. Solo para los comandos `npm run db:*` |
 
 ### 2. Base de datos
 
-Corré [`supabase/schema.sql`](supabase/schema.sql) completo en el SQL Editor de tu proyecto Supabase.
+```bash
+npm run db:push     # aplica las migraciones pendientes en la base de SUPABASE_DB_URL
+npm run db:status   # muestra qué migraciones están aplicadas
+npm run test:db     # tests de permisos (RLS), límites y RPCs
+```
+
+`test:db` corre todo en una transacción que se deshace al final (no deja datos) y aplica antes las migraciones pendientes dentro de esa misma transacción: correlo antes de cada `db:push` para probar la migración nueva.
+
+Las bases que se crearon antes de las migraciones (corriendo el viejo `supabase/schema.sql`) ya tienen el esquema inicial: en esas, antes del primer `db:push`, correr **una sola vez** `npm run db:baseline`. Marca `20261201000000_initial_schema.sql` como aplicada sin ejecutarla.
 
 ### 3. Instalar y correr
 
@@ -113,13 +122,15 @@ src/
     mercadopago.ts           Cliente de la API de MP + validación de firma del webhook
     supabase/                Clientes de Supabase: browser, server (cookies), service (webhook)
     database.types.ts        Tipos de las tablas
-supabase/schema.sql          Esquema completo de la base
+supabase/migrations/         Migraciones de la base (fuente de verdad del esquema)
+supabase/config.jsonc        Config de la CLI de Supabase
+scripts/db.mjs               npm run db:push / db:status / db:baseline
 scripts/seed-users.mjs       Seed de comercio + usuarios de prueba
 ```
 
 ## Notas de seguridad
 
-- Los tokens de `wallet_credentials` solo se acceden server-side (ver `src/lib/mercadopago-wallet.ts`); si Mercado Pago rechaza el `access_token`, se renueva solo con el `refresh_token`. Todavía se guardan en texto plano — para producción, cifrarlos o usar Supabase Vault (ver nota al final de `schema.sql`).
+- Los tokens de `wallet_credentials` solo se acceden server-side (ver `src/lib/mercadopago-wallet.ts`); si Mercado Pago rechaza el `access_token`, se renueva solo con el `refresh_token`. Todavía se guardan en texto plano — para producción, cifrarlos o usar Supabase Vault .
 - El flujo OAuth valida el parámetro `state` contra una cookie `httpOnly` de un solo uso para evitar CSRF; `MP_CLIENT_SECRET` nunca se expone al cliente, el canje del `code` se hace server-to-server en `/api/mercadopago/oauth/callback`.
 - El webhook valida la firma de Mercado Pago (`x-signature`) contra `MP_WEBHOOK_SECRET` si está configurada; sin ese secret, no rechaza nada.
 - La `service_role` key solo se usa server-side (webhook), nunca se expone al cliente.

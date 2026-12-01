@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/session-cookie";
+import { suspendedMessage } from "@/lib/suspension";
 
 export interface AuthActionState {
   error?: string;
@@ -32,6 +33,19 @@ export async function login(
     return { error: "Email o contraseña incorrectos." };
   }
 
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, status")
+    .eq("id", signInData.user.id)
+    .single();
+
+  // La contraseña es correcta pero la cuenta está suspendida: se corta acá,
+  // con el motivo, en vez de dejarlo entrar para que lo saque el proxy.
+  if (profile?.status === "inactive") {
+    await supabase.auth.signOut();
+    return { error: suspendedMessage(profile.role) };
+  }
+
   // El proxy y el cliente del browser leen esta preferencia al refrescar el
   // token, para no volver a escribir cookies persistentes.
   const cookieStore = await cookies();
@@ -40,12 +54,6 @@ export async function login(
   } else {
     cookieStore.set(SESSION_ONLY_COOKIE, "1", { path: "/", sameSite: "lax" });
   }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", signInData.user.id)
-    .single();
 
   redirect(profile?.role === "superadmin" ? "/superadmin" : "/pagos");
 }
